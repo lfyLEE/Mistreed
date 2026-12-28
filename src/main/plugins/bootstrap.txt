@@ -1,0 +1,119 @@
+(function (setup) {
+  const B = globalThis.__coda_bridge__;
+  const nativeTimeout = globalThis.setTimeout.bind(globalThis);
+  const NativeEncoder = globalThis.TextEncoder;
+  const NativeDecoder = globalThis.TextDecoder;
+  const NativeURL = globalThis.URL;
+  const nativeAtob = globalThis.atob.bind(globalThis);
+  const nativeBtoa = globalThis.btoa.bind(globalThis);
+  const encoder = new NativeEncoder();
+  const decoders = new Map();
+
+  function fail(code, message) { const e = new Error(message); e.code = code; return e; }
+
+  function toBytes(v) {
+    if (v == null) return new Uint8Array(0);
+    if (typeof v === 'string') return encoder.encode(v);
+    if (v instanceof Uint8Array) return v;
+    if (ArrayBuffer.isView(v)) return new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+    if (v instanceof ArrayBuffer) return new Uint8Array(v);
+    if (Array.isArray(v)) return Uint8Array.from(v);
+    if (typeof v.base64 === 'string') return fromB64(v.base64);
+    if (typeof v.hex === 'string') return fromHex(v.hex);
+    throw fail('invalid-argument', 'data must be bytes or a string');
+  }
+  function fromB64(t) {
+    let s = String(t).replace(/\s/g, '').replace(/-/g, '+').replace(/_/g, '/');
+    if (s.length % 4) s += '='.repeat(4 - (s.length % 4));
+    let bin;
+    try { bin = nativeAtob(s); } catch (e) { throw fail('invalid-argument', 'invalid base64'); }
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function toB64(b) {
+    let s = '';
+    for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+    return nativeBtoa(s);
+  }
+  const HEX = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'));
+  function fromHex(t) {
+    t = String(t);
+    if (t.length % 2 || !/^[0-9a-fA-F]*$/.test(t)) throw fail('invalid-argument', 'invalid hex');
+    const out = new Uint8Array(t.length / 2);
+    for (let i = 0; i < out.length; i++) out[i] = parseInt(t.substr(i * 2, 2), 16);
+    return out;
+  }
+  function decode(b, label) {
+    const c = String(label || 'utf-8').toLowerCase().replace(/["']/g, '');
+    if (c === 'latin1' || c === 'iso-8859-1' || c === 'binary') {
+      let s = '';
+      for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+      return s;
+    }
+    const name = c === 'gbk' || c === 'gb2312' || c === 'gb18030' ? 'gb18030' : c === 'utf-16le' ? 'utf-16le' : 'utf-8';
+    let d = decoders.get(name);
+    if (!d) { d = new NativeDecoder(name, { ignoreBOM: true }); decoders.set(name, d); }
+    return d.decode(b);
+  }
+
+  const local = {
+    timer: (id, delay) => { nativeTimeout(() => globalThis.__coda_timer__(id), Math.min(delay, 86400000)); },
+    log: (level, msg) => { B.send('log', [level, String(msg).slice(0, 4000)]); },
+    'utf8.encode': (t) => encoder.encode(String(t ?? '')),
+    'latin1.encode': (t) => { const a = Array.from(String(t ?? '')); return Uint8Array.from(a, (c) => c.codePointAt(0) & 0xff); },
+    'text.decode': (b, l) => decode(toBytes(b), l),
+    atob: (t) => { try { return nativeAtob(String(t)); } catch (e) { throw fail('invalid-argument', 'atob: invalid base64'); } },
+    btoa: (t) => { try { return nativeBtoa(String(t)); } catch (e) { throw fail('invalid-argument', 'btoa: not latin1'); } },
+    'base64.encode': (b, url) => { const s = toB64(toBytes(b)); return url ? s.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') : s; },
+    'base64.decode': fromB64,
+    'hex.encode': (b) => { const a = toBytes(b); let s = ''; for (let i = 0; i < a.length; i++) s += HEX[a[i]]; return s; },
+    'hex.decode': fromHex,
+    'bytes.concat': (list) => {
+      const parts = Array.from(list || [], toBytes);
+      const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+      let o = 0;
+      for (const p of parts) { out.set(p, o); o += p.length; }
+      return out;
+    },
+    'url.parse': (href, base) => {
+      try {
+        const u = base ? new NativeURL(href, base) : new NativeURL(href);
+        return { protocol: u.protocol, username: u.username, password: u.password, hostname: u.hostname, port: u.port, pathname: u.pathname, search: u.search, hash: u.hash };
+      } catch (e) { return null; }
+    },
+  };
+
+  function cloneable(v) {
+    if (v === null || typeof v !== 'object') return typeof v === 'function' ? undefined : v;
+    if (ArrayBuffer.isView(v)) return new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+    if (v instanceof ArrayBuffer) return new Uint8Array(v);
+    if (Array.isArray(v)) return v.map(cloneable);
+    const o = {};
+    for (const k of Object.keys(v)) { const x = v[k]; if (typeof x !== 'function' && typeof x !== 'symbol') o[k] = cloneable(x); }
+    return o;
+  }
+
+  globalThis.__coda_native__ = {
+    setup,
+    sync(name, args) {
+      const fn = local[name];
+      if (fn) return fn.apply(null, args);
+      const r = B.sync(name, cloneable(args));
+      if (!r.ok) throw fail(r.code, r.message);
+      return r.value;
+    },
+    async(name, id, args) { B.send('async', [name, id, cloneable(args)]); },
+    settle(id, ok, value) { B.send('settle', [id, ok, value]); },
+  };
+
+  B.listen((m) => {
+    switch (m.t) {
+      case 'settle': globalThis.__coda_settle__(m.id, m.ok, m.value); break;
+      case 'progress': globalThis.__coda_progress__(m.id, m.done, m.total); break;
+      case 'invoke': globalThis.__coda_invoke__(m.id, m.source, m.cap, m.member, m.args); break;
+      case 'activate': globalThis.__coda_activate__(m.id); break;
+      case 'deactivate': globalThis.__coda_deactivate__(); break;
+    }
+  });
+})

@@ -1,0 +1,38 @@
+# 依赖
+node_modules/
+
+# 构建与打包产物
+dist/
+dist-electron/
+release/
+*.tsbuildinfo
+*.dmg
+*.exe
+*.blockmap
+
+# 测试与冒烟产物
+.test-build/
+.smoke/
+coverage/
+
+# 日志
+*.log
+npm-debug.log*
+
+# 环境变量与签名证书
+.env
+.env.*
+!.env.example
+*.p12
+*.pfx
+*.pem
+*.key
+mistreed-login.json
+
+# 编辑器与系统文件
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+Desktop.ini

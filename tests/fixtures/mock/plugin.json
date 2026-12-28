@@ -1,0 +1,11 @@
+{
+  "coda": 1,
+  "id": "mock",
+  "name": "测试插件",
+  "version": "1.0.0",
+  "main": "index.js",
+  "permissions": ["net", "storage", "secrets"],
+  "hosts": ["127.0.0.1"],
+  "secrets": ["s"],
+  "sources": [{ "id": "netease", "name": "测试平台", "requires": ["search@1", "playback.audio@1", "lyrics@1", "auth@1", "library@1", "catalog@1", "recommendations@1", "coda.browse@1", "explore@1", "mutations@1", "coda.comments@1", "coda.cloud@1", "coda.stats@1"] }]
+}
