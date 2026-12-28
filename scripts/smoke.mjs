@@ -270,6 +270,45 @@ send(EVENT_NAMES.inited, { sources: { wy: { name: 'wy', type: 'music', actions: 
   if (!r.sourceId.startsWith('lx:')) throw new Error('lx resolve failed');
   step('custom LX source');
 
+  const second = path.join(data, 'second');
+  fs.mkdirSync(second);
+  fs.writeFileSync(path.join(second, 'plugin.json'), JSON.stringify({ coda: 1, id: 'second', name: '第二插件', version: '1.0.0', main: 'index.js', permissions: ['net'], hosts: ['127.0.0.1'],
+    sources: [{ id: 'qq', name: '第二平台', requires: ['search@1', 'playback.audio@1', 'catalog@1'] }] }));
+  fs.writeFileSync(path.join(second, 'index.js'), `module.exports.activate = function (coda) {
+  const base = ${JSON.stringify(base)};
+  const mk = (id, title) => ({ id, title, artists: [{ id: 'b1', name: '测试歌手' }], album: { id: 'bl1', name: '测试专辑' }, durationMs: 8000, coverUrl: base + '/cover.svg?i=3' });
+  const songs = [mk('x1', '测试歌曲 1'), mk('x2', '第二平台独占')];
+  coda.sources.register({ id: 'qq', capabilities: {
+    'search@1': { async searchSongs(k) { if (k === '失败') throw new Error('down'); return { items: songs }; }, async searchAlbums() { return { items: [{ id: 'bl1', title: '测试专辑', artist: '测试歌手' }] }; } },
+    'playback.audio@1': { qualities: ['standard'], async getAudioSource() { return { url: base + '/a.wav', quality: 'standard', format: 'wav' }; } },
+    'catalog@1': { async getAlbumDetail(a) { return { album: a, songs }; } },
+  } });
+};`);
+  await call('plugins.install', (await call('plugins.stageFile', second)).token);
+  await wait(`${sel('shell_topbar_search_input')}.placeholder === '搜索全部平台'`, 'aggregate placeholder');
+  const search = async (q) => { await type('shell_topbar_search_input', q); await js(`${sel('shell_topbar_search_input')}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`); };
+  const rows = `[...document.querySelectorAll('[data-testid^="search_results_song_"][data-testid$="_row"]')]`;
+  await search('测试');
+  await wait(`${rows}.length === 13`, 'aggregate results');
+  await checkIds('aggregate search'); await shot('aggregate-search');
+  await click('search_results_song_0_source_btn');
+  await checkIds('aggregate source menu');
+  await click('menu_source_qq_item');
+  await wait(`${sel('search_results_song_0_source_btn')}.textContent.includes('第二平台')`, 'switch version');
+  await click('search_scope_qq_btn');
+  await wait(`${rows}.length === 2`, 'single platform scope');
+  await click('search_kind_albums_tab');
+  await click('search_results_0_card');
+  await wait(`!!${sel('album_list_song_0_row')}`, 'album from other platform');
+  await click('shell_topbar_back_btn');
+  await wait(`${sel('search_scope_qq_btn')}?.classList.contains('on') && !!${sel('search_results_0_card')}`, 'search view restored');
+  await search('失败');
+  await wait(`!!${sel('search_failed_retry_btn')} && ${rows}.length === 12`, 'partial failure');
+  await checkIds('aggregate failure');
+  await call('plugins.uninstall', 'second');
+  await wait(`!${sel('search_scope_all_btn')}`, 'back to one platform');
+  step('aggregate search');
+
   for (const page of ['explore', 'liked', 'collections', 'cloud', 'report', 'plugins']) {
     await click(`sidebar_nav_${page}_btn`);
     await sleep(600);

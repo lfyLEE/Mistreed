@@ -1,7 +1,7 @@
 {
   "name": "mistreed",
   "productName": "Mistreed",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Mistreed 桌面音乐播放器，支持 macOS 与 Windows",
   "license": "AGPL-3.0-or-later",
   "private": true,

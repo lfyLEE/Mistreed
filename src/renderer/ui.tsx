@@ -133,9 +133,9 @@ export function ArtistLinks({ song, id }: { song: Song; id: string }) {
   );
 }
 
-interface RowProps { song: Song; i: number; id: string; onPlay: (i: number) => void; extra?: (s: Song) => MenuItem[]; showAlbum?: boolean; badge?: string }
+interface RowProps { song: Song; i: number; id: string; onPlay: (i: number) => void; extra?: (s: Song) => MenuItem[]; showAlbum?: boolean; badge?: string; tag?: ReactNode }
 
-const SongRow = memo(function SongRow({ song, i, id, onPlay, extra, showAlbum = true, badge }: RowProps) {
+const SongRow = memo(function SongRow({ song, i, id, onPlay, extra, showAlbum = true, badge, tag }: RowProps) {
   const k = songKey(song);
   const current = usePlayer((s) => { const c = currentSong(s); return !!c && songKey(c) === k; });
   const playing = usePlayer((s) => current && s.playing);
@@ -160,6 +160,7 @@ const SongRow = memo(function SongRow({ song, i, id, onPlay, extra, showAlbum = 
           : song.album}
       </div>}
       {badge && <span className="song-badge">{badge}</span>}
+      {tag}
       <IconBtn id={`${rid}_like_btn`} label={liked ? '取消喜欢' : '喜欢'} active={liked} className={`row-like ${liked ? 'shown' : ''}`} onClick={() => void toggleLike(song)}><Heart size={16} fill={liked ? 'currentColor' : 'none'} /></IconBtn>
       <span className="song-time">{song.durationMs ? fmtTime(song.durationMs) : ''}</span>
       <IconBtn id={`${rid}_menu_btn`} label="更多" className="row-more" onClick={menu}><MoreHorizontal size={16} /></IconBtn>
@@ -167,7 +168,7 @@ const SongRow = memo(function SongRow({ song, i, id, onPlay, extra, showAlbum = 
   );
 });
 
-export function SongList({ songs, id, context, extra, showAlbum, badge, onPlay }: { songs: Song[]; id: string; context?: string; extra?: (s: Song) => MenuItem[]; showAlbum?: boolean; badge?: (i: number) => string; onPlay?: (i: number) => void }) {
+export function SongList({ songs, id, context, extra, showAlbum, badge, tag, onPlay }: { songs: Song[]; id: string; context?: string; extra?: (s: Song) => MenuItem[]; showAlbum?: boolean; badge?: (i: number) => string; tag?: (i: number) => ReactNode; onPlay?: (i: number) => void }) {
   const [limit, setLimit] = useState(120);
   const sentinel = useRef<HTMLDivElement>(null);
   const latest = useRef({ songs, context, onPlay });
@@ -182,7 +183,7 @@ export function SongList({ songs, id, context, extra, showAlbum, badge, onPlay }
   }, [limit, songs.length]);
   return (
     <div className="song-list">
-      {songs.slice(0, limit).map((s, i) => <SongRow key={`${songKey(s)}-${i}`} song={s} i={i} id={id} onPlay={play} extra={extra} showAlbum={showAlbum} badge={badge?.(i)} />)}
+      {songs.slice(0, limit).map((s, i) => <SongRow key={`${songKey(s)}-${i}`} song={s} i={i} id={id} onPlay={play} extra={extra} showAlbum={showAlbum} badge={badge?.(i)} tag={tag?.(i)} />)}
       {limit < songs.length && <div ref={sentinel} style={{ height: 1 }} />}
     </div>
   );
@@ -239,8 +240,11 @@ export function ArtistCard({ a, id }: { a: Artist; id: string }) {
   );
 }
 
-export function Cards({ kind, items, id, grid }: { kind: string; items: any[]; id: string; grid?: boolean }) {
-  const body = items.map((x, i) => kind === 'albums' ? <AlbumCard key={i} a={x} id={`${id}_${i}`} /> : kind === 'artists' ? <ArtistCard key={i} a={x} id={`${id}_${i}`} /> : <PlaylistCard key={i} p={x} id={`${id}_${i}`} />);
+export function Cards({ kind, items, id, grid, tag }: { kind: string; items: any[]; id: string; grid?: boolean; tag?: (i: number) => ReactNode }) {
+  const body = items.map((x, i) => {
+    const card = kind === 'albums' ? <AlbumCard key={i} a={x} id={`${id}_${i}`} /> : kind === 'artists' ? <ArtistCard key={i} a={x} id={`${id}_${i}`} /> : <PlaylistCard key={i} p={x} id={`${id}_${i}`} />;
+    return tag ? <div key={i} className={`tagged-card ${kind === 'artists' ? 'centered' : ''}`}>{card}{tag(i)}</div> : card;
+  });
   return grid ? <div className="card-grid">{body}</div> : <Shelf>{body}</Shelf>;
 }
 

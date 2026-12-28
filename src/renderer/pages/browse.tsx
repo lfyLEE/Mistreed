@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Check, Download, Heart, MoreHorizontal, Pencil, Play, Plus, Radio, RefreshCw, Search, Shuffle, Sparkles, Trash2, User, X } from 'lucide-react';
 import { api } from '../api';
-import { accountOf, app, attempt, back, can, confirmBox, download, fmtCount, go, openMenu, promptBox, refreshLibrary, stagePlugin, useApp, useLoad, usePlatform, type MenuItem } from '../store';
+import { accountOf, app, attempt, back, browsable, can, confirmBox, download, fmtCount, go, openMenu, promptBox, refreshLibrary, stagePlugin, useApp, useLoad, usePlatform, type MenuItem } from '../store';
 import { playList, radioFeed, shufflePlay, startFm, startScene } from '../player';
 import { Btn, Cards, Cover, Empty, IconBtn, LoadState, MoreBtn, removeItem, Section, Shelf, SongGrid, SongList, Tabs } from '../ui';
 import { artistNames, songKey, type Album, type Artist, type PlatformInfo, type Playlist, type Song } from '../../shared/types';
@@ -160,43 +160,6 @@ export function ChartsPage() {
   return <div className="page"><PageHead title="排行榜" /><ChartList /></div>;
 }
 
-type Kind = 'songs' | 'albums' | 'artists' | 'playlists';
-const KINDS: { value: Kind; label: string; member: string }[] = [
-  { value: 'songs', label: '单曲', member: 'searchSongs' }, { value: 'albums', label: '专辑', member: 'searchAlbums' },
-  { value: 'artists', label: '歌手', member: 'searchArtists' }, { value: 'playlists', label: '歌单', member: 'searchPlaylists' },
-];
-
-export function SearchPage({ q }: { q: string }) {
-  const { p, key } = useScope();
-  const [kind, setKind] = useState<Kind>('songs');
-  const [more, setMore] = useState(false);
-  const kinds = KINDS.filter((k) => can(p?.id, 'search@1', k.member));
-  const k = kinds.some((x) => x.value === kind) ? kind : kinds[0]?.value;
-  const st = useLoad(key && k ? `search:${key}:${k}:${q}` : null, () => api.catalog.search(p!.id, k!, q, 0));
-  if (!p) return <NeedPlatform />;
-  if (!k) return <Empty title="这个平台不支持搜索" />;
-  const loadMore = async () => {
-    setMore(true);
-    const r = await attempt(() => api.catalog.search(p.id, k, q, st.data!.items.length));
-    if (r) st.mutate((d) => ({ ...r, items: [...d.items, ...r.items] }));
-    setMore(false);
-  };
-  return (
-    <div className="page">
-      <PageHead title={`“${q}”`} sub={st.data?.total ? `共 ${st.data.total} 个结果` : '搜索结果'}>
-        {k === 'songs' && !!st.data?.items.length && <Btn id="search_header_play_all_btn" kind="primary" icon={<Play size={15} fill="currentColor" />} onClick={() => playList(st.data!.items, 0, `搜索：${q}`)}>播放全部</Btn>}
-      </PageHead>
-      <Tabs id="search_kind" value={k} items={kinds} onChange={setKind} />
-      <LoadState id="search" state={st}>
-        {st.data && (st.data.items.length ? <>
-          {k === 'songs' ? <SongList songs={st.data.items} id="search_results" context={`搜索：${q}`} /> : <Cards grid kind={k} items={st.data.items} id="search_results" />}
-          {st.data.hasMore && <MoreBtn id="search_results" loading={more} onClick={loadMore} />}
-        </> : <Empty title="没有找到相关结果" text="换个关键词试试" />)}
-      </LoadState>
-    </div>
-  );
-}
-
 export function Hero({ id, cover, round, kicker, title, meta, desc, songs, onPlay, children, icon }: { id: string; cover?: string; round?: boolean; kicker: string; title: string; meta?: ReactNode; desc?: string; songs: Song[]; onPlay?: () => void; children?: ReactNode; icon?: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
@@ -350,6 +313,7 @@ export function SectionPage({ title, kind, items }: { title: string; kind: strin
 
 export function SearchBox() {
   const p = usePlatform();
+  const many = useApp((s) => browsable(s).filter((x) => x.caps['search@1']?.members.some((m) => m.startsWith('search'))).length > 1);
   const route = useApp((s) => s.stack[s.stack.length - 1]);
   const [q, setQ] = useState('');
   const [focus, setFocus] = useState(false);
@@ -374,7 +338,7 @@ export function SearchBox() {
   return (
     <div className="search-box">
       <Search size={15} />
-      <input data-testid="shell_topbar_search_input" placeholder={p ? `在${p.shortName || p.name}中搜索` : '搜索'} value={q}
+      <input data-testid="shell_topbar_search_input" placeholder={many ? '搜索全部平台' : p ? `在${p.shortName || p.name}中搜索` : '搜索'} value={q}
         onChange={(e) => { setQ(e.target.value); setHi(-1); }}
         onFocus={() => { setFocus(true); api.history.searches().then(setHist, () => {}); }}
         onBlur={() => setTimeout(() => setFocus(false), 150)}

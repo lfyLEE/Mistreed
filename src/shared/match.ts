@@ -14,7 +14,7 @@ const VERSIONS: [string, RegExp][] = [
   ['speed', /加速|降速|sped\s*up|slowed|0\.\d+x|1\.\d+x/i],
 ];
 
-function parseTitle(title: string) {
+export function parseTitle(title: string) {
   const notes: string[] = [];
   const base = (title || '').replace(/[([（【「]([^)\]）】」]*)[)\]）】」]/g, (_m, n) => { notes.push(n); return ' '; });
   const versions = new Set<string>();

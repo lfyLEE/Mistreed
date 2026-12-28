@@ -122,6 +122,8 @@ export async function refreshCustom() { app.set({ custom: await api.custom.list(
 export async function refreshDownloads() { app.set({ downloads: await api.downloads.list() }); }
 
 let libKey = '';
+const otherLikes = new Set<string>();
+const otherLikeJobs = new Map<string, Promise<void>>();
 export async function refreshLibrary(force = false) {
   const s = app.get();
   const p = currentPlatform(s);
@@ -130,11 +132,29 @@ export async function refreshLibrary(force = false) {
   if (!force && key === libKey) return;
   const changed = key !== libKey;
   libKey = key;
-  if (changed) app.set({ library: [], liked: new Set(s.localFavs.map(songKey)) });
+  if (changed) { otherLikes.clear(); otherLikeJobs.clear(); app.set({ library: [], liked: new Set(s.localFavs.map(songKey)) }); }
   if (!p || !acc) return;
   const [library, liked] = await Promise.all([api.catalog.library(p.id).catch(() => []), api.catalog.liked(p.id).catch(() => [])]);
   if (libKey !== key) return;
-  app.set({ library, liked: new Set([...liked, ...app.get().localFavs].map(songKey)) });
+  const others = [...app.get().liked].filter((k) => otherLikes.has(k) && !k.startsWith(`${p.id}:`));
+  app.set({ library, liked: new Set([...liked, ...app.get().localFavs].map(songKey).concat(others)) });
+}
+
+/** Loads the liked songs of platforms other than the current one, for mixed-platform lists. */
+export function loadOtherLikes(sources: string[]) {
+  const cur = currentPlatform()?.id;
+  for (const source of sources) {
+    const acc = accountOf(source);
+    if (!acc || source === cur || !can(source, 'library@1')) continue;
+    const key = `${source}@${acc.id}`;
+    if (otherLikeJobs.has(key)) continue;
+    otherLikeJobs.set(key, api.catalog.liked(source).then((songs) => {
+      if (accountOf(source)?.id !== acc.id) { otherLikeJobs.delete(key); return; }
+      const next = new Set(app.get().liked);
+      for (const s of songs) { const k = songKey(s); otherLikes.add(k); next.add(k); }
+      app.set({ liked: next });
+    }, () => { otherLikeJobs.delete(key); }));
+  }
 }
 
 export async function toggleLike(song: Song) {
@@ -143,6 +163,7 @@ export async function toggleLike(song: Song) {
   const onNow = !s.liked.has(k);
   const next = new Set(s.liked);
   if (onNow) next.add(k); else next.delete(k);
+  if (song.source !== currentPlatform(s)?.id && accountOf(song.source, s)) { if (onNow) otherLikes.add(k); else otherLikes.delete(k); }
   app.set({ liked: next });
   const remote = !!accountOf(song.source) && can(song.source, 'mutations@1', 'likeSong');
   try {
